@@ -8,6 +8,11 @@ export enum WorkflowTriggerType {
   MANUAL = 'Manual',
   GITHUB = 'GitHub',
   SCHEDULED = 'Scheduled',
+  EXPO = 'Expo',
+  EAS_SUBMIT = 'EAS Submit',
+  APP_STORE_CONNECT = 'App Store Connect',
+  SENTRY = 'Sentry',
+  OBSERVE = 'Observe',
   OTHER = 'Other',
 }
 

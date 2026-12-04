@@ -25,36 +25,128 @@ import { sleepAsync } from '../../utils/promise';
 import { ExpoGraphqlClient } from '../context/contextUtils/createGraphqlClient';
 import nullthrows from 'nullthrows';
 
+const triggerTypeByEventType: Record<
+  WorkflowRunTriggerEventType,
+  { triggerType: WorkflowTriggerType; label?: string }
+> = {
+  [WorkflowRunTriggerEventType.Manual]: { triggerType: WorkflowTriggerType.MANUAL },
+  [WorkflowRunTriggerEventType.Schedule]: { triggerType: WorkflowTriggerType.SCHEDULED },
+  [WorkflowRunTriggerEventType.GithubIssueCommentCreated]: {
+    triggerType: WorkflowTriggerType.GITHUB,
+  },
+  [WorkflowRunTriggerEventType.GithubIssueCommentDeleted]: {
+    triggerType: WorkflowTriggerType.GITHUB,
+  },
+  [WorkflowRunTriggerEventType.GithubIssueCommentEdited]: {
+    triggerType: WorkflowTriggerType.GITHUB,
+  },
+  [WorkflowRunTriggerEventType.GithubPullRequestBaseRefChanged]: {
+    triggerType: WorkflowTriggerType.GITHUB,
+  },
+  [WorkflowRunTriggerEventType.GithubPullRequestCommentCreated]: {
+    triggerType: WorkflowTriggerType.GITHUB,
+  },
+  [WorkflowRunTriggerEventType.GithubPullRequestCommentDeleted]: {
+    triggerType: WorkflowTriggerType.GITHUB,
+  },
+  [WorkflowRunTriggerEventType.GithubPullRequestCommentEdited]: {
+    triggerType: WorkflowTriggerType.GITHUB,
+  },
+  [WorkflowRunTriggerEventType.GithubPullRequestEdited]: {
+    triggerType: WorkflowTriggerType.GITHUB,
+  },
+  [WorkflowRunTriggerEventType.GithubPullRequestLabeled]: {
+    triggerType: WorkflowTriggerType.GITHUB,
+  },
+  [WorkflowRunTriggerEventType.GithubPullRequestOpened]: {
+    triggerType: WorkflowTriggerType.GITHUB,
+  },
+  [WorkflowRunTriggerEventType.GithubPullRequestReadyForReview]: {
+    triggerType: WorkflowTriggerType.GITHUB,
+  },
+  [WorkflowRunTriggerEventType.GithubPullRequestReopened]: {
+    triggerType: WorkflowTriggerType.GITHUB,
+  },
+  [WorkflowRunTriggerEventType.GithubPullRequestSynchronize]: {
+    triggerType: WorkflowTriggerType.GITHUB,
+  },
+  [WorkflowRunTriggerEventType.GithubPush]: { triggerType: WorkflowTriggerType.GITHUB },
+  [WorkflowRunTriggerEventType.GithubRefDelete]: { triggerType: WorkflowTriggerType.GITHUB },
+  [WorkflowRunTriggerEventType.ExpoLaunch]: { triggerType: WorkflowTriggerType.EXPO },
+  [WorkflowRunTriggerEventType.RepackExpoGo]: {
+    triggerType: WorkflowTriggerType.EXPO,
+    label: 'EAS Go',
+  },
+  [WorkflowRunTriggerEventType.EasSubmit]: {
+    triggerType: WorkflowTriggerType.EAS_SUBMIT,
+    label: '',
+  },
+  [WorkflowRunTriggerEventType.AppStoreConnectAppVersionStateChanged]: {
+    triggerType: WorkflowTriggerType.APP_STORE_CONNECT,
+    label: 'App version change',
+  },
+  [WorkflowRunTriggerEventType.AppStoreConnectBetaFeedbackSubmitted]: {
+    triggerType: WorkflowTriggerType.APP_STORE_CONNECT,
+    label: 'Beta feedback submitted',
+  },
+  [WorkflowRunTriggerEventType.AppStoreConnectBuildUploadStateChanged]: {
+    triggerType: WorkflowTriggerType.APP_STORE_CONNECT,
+    label: 'Build upload change',
+  },
+  [WorkflowRunTriggerEventType.AppStoreConnectExternalBetaStateChanged]: {
+    triggerType: WorkflowTriggerType.APP_STORE_CONNECT,
+    label: 'External beta change',
+  },
+  [WorkflowRunTriggerEventType.SentryIssueArchived]: {
+    triggerType: WorkflowTriggerType.SENTRY,
+    label: 'Issue archived',
+  },
+  [WorkflowRunTriggerEventType.SentryIssueAssigned]: {
+    triggerType: WorkflowTriggerType.SENTRY,
+    label: 'Issue assigned',
+  },
+  [WorkflowRunTriggerEventType.SentryIssueCreated]: {
+    triggerType: WorkflowTriggerType.SENTRY,
+    label: 'Issue created',
+  },
+  [WorkflowRunTriggerEventType.SentryIssueResolved]: {
+    triggerType: WorkflowTriggerType.SENTRY,
+    label: 'Issue resolved',
+  },
+  [WorkflowRunTriggerEventType.SentryIssueUnresolved]: {
+    triggerType: WorkflowTriggerType.SENTRY,
+    label: 'Issue unresolved',
+  },
+  [WorkflowRunTriggerEventType.ObserveNewError]: {
+    triggerType: WorkflowTriggerType.OBSERVE,
+    label: 'New error',
+  },
+};
+
 export function computeTriggerInfoForWorkflowRun(run: WorkflowRunFragment): {
   triggerType: WorkflowTriggerType;
   trigger: string | null;
 } {
-  let triggerType = WorkflowTriggerType.OTHER;
-  let trigger = '';
+  const gitRefTrigger = `${run.requestedGitRef ?? ''}@${run.gitCommitHash?.substring(0, 12) ?? ''}`;
+  let actorTrigger = '';
   if (run.actor?.__typename === 'Robot') {
     if (run.actor.firstName?.startsWith('GitHub App · ')) {
-      trigger = `${run.requestedGitRef ?? ''}@${run.gitCommitHash?.substring(0, 12) ?? ''}`;
+      actorTrigger = gitRefTrigger;
     }
   } else if (run.actor?.__typename === 'User') {
-    trigger = run.actor.username;
+    actorTrigger = run.actor.username;
   }
-  switch (run.triggerEventType) {
-    case WorkflowRunTriggerEventType.Manual:
-      triggerType = WorkflowTriggerType.MANUAL;
-      break;
-    case WorkflowRunTriggerEventType.GithubPullRequestLabeled:
-    case WorkflowRunTriggerEventType.GithubPullRequestOpened:
-    case WorkflowRunTriggerEventType.GithubPullRequestReopened:
-    case WorkflowRunTriggerEventType.GithubPullRequestSynchronize:
-    case WorkflowRunTriggerEventType.GithubPush:
-      triggerType = WorkflowTriggerType.GITHUB;
-      break;
-    case WorkflowRunTriggerEventType.Schedule:
-      triggerType = WorkflowTriggerType.SCHEDULED;
-      trigger = run.triggeringSchedule ?? '';
-      break;
+  const { triggerType, label } = triggerTypeByEventType[run.triggerEventType] ?? {
+    triggerType: WorkflowTriggerType.OTHER,
+  };
+  switch (triggerType) {
+    case WorkflowTriggerType.GITHUB:
+      return { triggerType, trigger: gitRefTrigger };
+    case WorkflowTriggerType.SCHEDULED:
+      return { triggerType, trigger: run.triggeringSchedule ?? '' };
+    default:
+      return { triggerType, trigger: label ?? actorTrigger };
   }
-  return { triggerType, trigger };
 }
 
 export function choiceFromWorkflowRun(run: WorkflowRunResult): Choice {

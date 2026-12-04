@@ -2,10 +2,19 @@ import {
   getMockWorkflowRunFragment,
   getMockWorkflowRunWithJobsFragment,
 } from '../../../__tests__/commands/utils';
-import { WorkflowJobStatus, WorkflowRunStatus } from '../../../graphql/generated';
+import {
+  WorkflowJobStatus,
+  WorkflowRunStatus,
+  WorkflowRunTriggerEventType,
+} from '../../../graphql/generated';
 import { groupLogLinesIntoSteps, parseLogLines } from '../../logs/parseLogs';
 import { JobLogs, RawLogLine } from '../../logs/types';
-import { formatActiveWorkflowRun, formatFailedWorkflowRun, processWorkflowRuns } from '../utils';
+import {
+  computeTriggerInfoForWorkflowRun,
+  formatActiveWorkflowRun,
+  formatFailedWorkflowRun,
+  processWorkflowRuns,
+} from '../utils';
 
 function jobWithLogs(
   logLines: RawLogLine[],
@@ -165,5 +174,88 @@ describe(processWorkflowRuns, () => {
       getMockWorkflowRunFragment(status, { finalizedAt: '2022-01-01T12:00:00.000Z' }),
     ]);
     expect(run.finishedAt).toBeNull();
+  });
+});
+
+describe(computeTriggerInfoForWorkflowRun, () => {
+  test.each([
+    WorkflowRunTriggerEventType.GithubIssueCommentCreated,
+    WorkflowRunTriggerEventType.GithubPullRequestCommentCreated,
+    WorkflowRunTriggerEventType.GithubPullRequestReadyForReview,
+    WorkflowRunTriggerEventType.GithubPush,
+  ])(
+    'reports %s as a GitHub trigger with the git ref regardless of the actor',
+    triggerEventType => {
+      const run = getMockWorkflowRunFragment(WorkflowRunStatus.Success, {
+        triggerEventType,
+        requestedGitRef: 'refs/pull/1/head',
+        gitCommitHash: '0123456789abcdef',
+        actor: { __typename: 'Robot', id: 'robot-id', firstName: 'Some robot' },
+      });
+      expect(computeTriggerInfoForWorkflowRun(run)).toEqual({
+        triggerType: 'GitHub',
+        trigger: 'refs/pull/1/head@0123456789ab',
+      });
+    }
+  );
+
+  test('reports the username for a manual run', () => {
+    const run = getMockWorkflowRunFragment(WorkflowRunStatus.Success, {
+      actor: { __typename: 'User', id: 'user-id', username: 'example-user' },
+    });
+    expect(computeTriggerInfoForWorkflowRun(run)).toEqual({
+      triggerType: 'Manual',
+      trigger: 'example-user',
+    });
+  });
+
+  test('reports the cron expression for a scheduled run', () => {
+    const run = getMockWorkflowRunFragment(WorkflowRunStatus.Success, {
+      triggerEventType: WorkflowRunTriggerEventType.Schedule,
+      triggeringSchedule: '0 0 * * *',
+    });
+    expect(computeTriggerInfoForWorkflowRun(run)).toEqual({
+      triggerType: 'Scheduled',
+      trigger: '0 0 * * *',
+    });
+  });
+
+  test.each([
+    [WorkflowRunTriggerEventType.RepackExpoGo, 'Expo', 'EAS Go'],
+    [WorkflowRunTriggerEventType.EasSubmit, 'EAS Submit', ''],
+    [
+      WorkflowRunTriggerEventType.AppStoreConnectBuildUploadStateChanged,
+      'App Store Connect',
+      'Build upload change',
+    ],
+    [WorkflowRunTriggerEventType.SentryIssueCreated, 'Sentry', 'Issue created'],
+    [WorkflowRunTriggerEventType.ObserveNewError, 'Observe', 'New error'],
+  ])(
+    'reports %s as %s with the event as the trigger regardless of the actor',
+    (triggerEventType, triggerType, trigger) => {
+      const run = getMockWorkflowRunFragment(WorkflowRunStatus.Success, {
+        triggerEventType,
+        actor: { __typename: 'User', id: 'user-id', username: 'example-user' },
+      });
+      expect(computeTriggerInfoForWorkflowRun(run)).toEqual({ triggerType, trigger });
+    }
+  );
+
+  test('reports the username for an Expo Launch run', () => {
+    const run = getMockWorkflowRunFragment(WorkflowRunStatus.Success, {
+      triggerEventType: WorkflowRunTriggerEventType.ExpoLaunch,
+      actor: { __typename: 'User', id: 'user-id', username: 'example-user' },
+    });
+    expect(computeTriggerInfoForWorkflowRun(run)).toEqual({
+      triggerType: 'Expo',
+      trigger: 'example-user',
+    });
+  });
+
+  test('reports a trigger event type unknown to this CLI version as Other', () => {
+    const run = getMockWorkflowRunFragment(WorkflowRunStatus.Success, {
+      triggerEventType: 'SOME_FUTURE_EVENT' as WorkflowRunTriggerEventType,
+    });
+    expect(computeTriggerInfoForWorkflowRun(run)).toEqual({ triggerType: 'Other', trigger: '' });
   });
 });
